@@ -65,6 +65,8 @@ COPY claude/CLAUDE.md /etc/claude-code/CLAUDE.md
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 755 /usr/local/bin/entrypoint.sh
 
+COPY --from=oven/bun:latest /usr/local/bin/bun /usr/local/bin/bun
+
 # Run as non-root for safety
 USER developer
 WORKDIR /home/developer
