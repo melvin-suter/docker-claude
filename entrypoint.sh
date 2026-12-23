@@ -144,6 +144,12 @@ else
   echo "[claude-entrypoint] ${CLAUDE_JSON} already exists; leaving it untouched."
 fi
 
+# --- Startup hook ---
+# Runs on every start, after the repo is cloned (used by Agent Console).
+if [[ -n "${AGENT_STARTUP_HOOK:-}" ]] && [[ -f "${AGENT_STARTUP_HOOK}" ]]; then
+  bash "${AGENT_STARTUP_HOOK}"
+fi
+
 # --- Authentication check ---
 # Remote Control needs a claude.ai OAuth login. There is no interactive terminal in
 # Kubernetes, so if no credentials exist yet, wait until the user logs in via
@@ -173,16 +179,36 @@ else
 fi
 
 # --- Build launch command ---
-LAUNCH_ARGS=("claude" "remote-control")
+# CLAUDE_LAUNCH_MODE:
+#   (empty) / remote-control: "claude remote-control", the Remote Control server
+#   interactive:              "claude --remote-control", one interactive session with Remote Control;
+#                             takes the flags of an interactive session, e.g. --channels (CLAUDE_EXTRA_ARGS)
+case "${CLAUDE_LAUNCH_MODE:-remote-control}" in
+  interactive)
+    LAUNCH_ARGS=("claude" "--remote-control")
+    # the session name is the optional value of --remote-control
+    if [[ -n "${CLAUDE_SESSION_NAME:-}" ]]; then
+      LAUNCH_ARGS+=("${CLAUDE_SESSION_NAME}")
+    fi
+    ;;
+  remote-control)
+    LAUNCH_ARGS=("claude" "remote-control")
+    if [[ -n "${CLAUDE_SESSION_NAME:-}" ]]; then
+      LAUNCH_ARGS+=("--name" "${CLAUDE_SESSION_NAME}")
+    fi
+    ;;
+  *)
+    echo "[claude-entrypoint] Unknown CLAUDE_LAUNCH_MODE '${CLAUDE_LAUNCH_MODE}', using remote-control." >&2
+    LAUNCH_ARGS=("claude" "remote-control")
+    if [[ -n "${CLAUDE_SESSION_NAME:-}" ]]; then
+      LAUNCH_ARGS+=("--name" "${CLAUDE_SESSION_NAME}")
+    fi
+    ;;
+esac
 
 # Permission mode (default: acceptEdits)
 MODE="${CLAUDE_PERMISSION_MODE:-acceptEdits}"
 LAUNCH_ARGS+=("--permission-mode" "${MODE}")
-
-# Session name (visible in claude.ai/code)
-if [[ -n "${CLAUDE_SESSION_NAME:-}" ]]; then
-  LAUNCH_ARGS+=("--name" "${CLAUDE_SESSION_NAME}")
-fi
 
 # Append any extra user-provided flags
 if [[ -n "${CLAUDE_EXTRA_ARGS:-}" ]]; then
@@ -196,5 +222,5 @@ cd "${WORKSPACE}"
 
 echo "[claude-entrypoint] Launching: ${LAUNCH_ARGS[*]}"
 
-# Remote Control requires a TTY; docker-compose sets tty: true and stdin_open: true
+# Remote Control requires a TTY (interactive mode as well); docker-compose sets tty: true and stdin_open: true
 exec "${LAUNCH_ARGS[@]}"
